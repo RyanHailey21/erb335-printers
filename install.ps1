@@ -18,6 +18,7 @@ try {
     Write-Host "Downloading erb335-printers skill & CLI..." -ForegroundColor Cyan
     Invoke-WebRequest -Uri "$RepoRaw/SKILL.md" -OutFile "$TmpDir\SKILL.md" -UseBasicParsing
     Invoke-WebRequest -Uri "$RepoRaw/scripts/printer_cli.py" -OutFile "$TmpDir\scripts\printer_cli.py" -UseBasicParsing
+    Invoke-WebRequest -Uri "$RepoRaw/scripts/ender.py" -OutFile "$TmpDir\scripts\ender.py" -UseBasicParsing
 
     # Copy as real directories (Antigravity skips Windows directory junctions)
     foreach ($dest in $SkillRoots) {

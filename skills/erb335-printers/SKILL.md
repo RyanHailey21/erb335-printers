@@ -49,6 +49,35 @@ On Cloud-mode Bambu printers (Authorization Control blocks unsigned LAN MQTT `pr
 - Verify the physical bed is clear, filament is loaded and matches the sliced material/temps, and no Out of Order tag is posted before printing.
 - Supervise initial layers in person; control OctoPrint printers via OctoPrint rather than the touchscreen.
 
+## Ender checks
+
+Run `erb335-printers preflight part.gcode --material PETG` locally before
+dispatch. Compare the reported material, first-layer targets, walls, infill
+and SHA-256 with the previewed slice. The CLI checks absolute XYZ, relative E
+S1 Pro files for mesh restore, heater shutdown and move bounds including XY
+arcs. Use plain, unnumbered PrusaSlicer or Orca/Bambu G-code with a full
+home and relative I/J arc centers. This check does not simulate firmware or
+validate arbitrary macros. Low travel counts straight-line distances over
+1 mm near the first layer.
+Long crossings warrant a look at retraction lift. Preflight cannot verify
+physical clearance, surface condition or the actual loaded spool.
+
+For an authorized start on a named Ender, use
+`erb335-printers upload steve part.gcode --print --material PETG --sha256 DIGEST`.
+This checks the bytes, requires idle and sends one upload. A JSON receipt
+means OctoPrint reported Printing with the matching local path and size.
+On timeout or mismatch, check live status before acting. Never resend to
+recover a receipt or log. Avoid a separate select/start to bypass a failed check.
+
+For leveling diagnosis use `erb335-printers mesh steve --log terminal.txt`
+on a saved M503 transcript. For live reads on an idle Ender, the optional
+websocket-client package is required. From the skill folder run
+`uv run --with websocket-client python scripts/printer_cli.py mesh steve`.
+Save stdout as JSON and use `--compare previous.json` to see pointwise
+changes for that printer. This sends only M503. A 4×4 mesh describes the
+bed shape. Verify actual nozzle clearance separately before changing the
+probe offset. Keep calibration writes, heat, movement and print starts explicit.
+
 ## CLI Reference (`erb335-printers`)
 
 ```powershell

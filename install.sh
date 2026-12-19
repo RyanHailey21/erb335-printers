@@ -11,6 +11,7 @@ mkdir -p "$TMP_DIR/scripts"
 echo "Downloading erb335-printers skill & CLI..."
 curl -fsSL "$REPO_RAW/SKILL.md" -o "$TMP_DIR/SKILL.md"
 curl -fsSL "$REPO_RAW/scripts/printer_cli.py" -o "$TMP_DIR/scripts/printer_cli.py"
+curl -fsSL "$REPO_RAW/scripts/ender.py" -o "$TMP_DIR/scripts/ender.py"
 chmod +x "$TMP_DIR/scripts/printer_cli.py"
 
 SKILL_ROOTS=(

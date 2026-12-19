@@ -231,7 +231,8 @@ class OctoPrintClient:
             raw = resp.read().decode("utf-8", errors="ignore")
             return json.loads(raw) if raw.strip() else {}
 
-    def upload_gcode(self, filepath: Path, select: bool = False, start_print: bool = False) -> dict[str, Any]:
+    def upload_gcode(self, filepath: Path, select: bool = False, start_print: bool = False,
+                     data: bytes | None = None) -> dict[str, Any]:
         boundary = f"----OctoCLI{uuid.uuid4().hex}"
         parts: list[bytes] = []
 
@@ -251,7 +252,7 @@ class OctoPrintClient:
             f"--{boundary}\r\n"
             f'Content-Disposition: form-data; name="file"; filename="{filepath.name}"\r\n'
             f"Content-Type: application/octet-stream\r\n\r\n".encode("utf-8")
-            + filepath.read_bytes()
+            + (filepath.read_bytes() if data is None else data)
             + b"\r\n"
         )
         parts.append(f"--{boundary}--\r\n".encode("utf-8"))
@@ -820,12 +821,53 @@ def cmd_files(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_ender(args: argparse.Namespace) -> int:
+    import ender
+    try:
+        if args.cmd == "preflight":
+            report = ender.preflight(Path(args.file).read_bytes(), args.material)
+        else:
+            if args.log:
+                report = ender.mesh_report(Path(args.log).read_text(encoding="utf-8-sig"))
+            else:
+                report = ender.read_mesh(OctoPrintClient(args.printer))
+            report["printer"] = args.printer
+            if args.compare:
+                prior = json.loads(Path(args.compare).read_text(encoding="utf-8-sig"))
+                report["change"] = ender.compare(report, prior)
+        print(json.dumps(report))
+        return 0
+    except (ValueError, RuntimeError, KeyError, TypeError, OSError) as exc:
+        print(f"Ender check failed: {exc}", file=sys.stderr)
+        return 1
+
+
 def cmd_upload(args: argparse.Namespace) -> int:
     path = Path(args.file).expanduser().resolve()
     if not path.is_file():
         print(f"File not found: {path}", file=sys.stderr)
         return 1
 
+    nickname = args.printer.lower().removesuffix(".local")
+    if nickname in OCTOPRINT_PRINTERS and args.print_now:
+        import ender
+        try:
+            data = path.read_bytes()
+            report = ender.preflight(data, args.material)
+            if args.sha256 and report["sha256"] != args.sha256.lower():
+                raise ValueError("File changed since preview")
+            client = OctoPrintClient(nickname)
+            client.login()
+            ender.start_checked(client, path, data)
+        except (ValueError, RuntimeError, KeyError, TypeError, OSError) as exc:
+            print(f"Ender start failed or unconfirmed: {exc}", file=sys.stderr)
+            return 1
+        print(json.dumps(dict(printer=nickname, file=path.name, state="Printing",
+                              sha256=report["sha256"], bytes=len(data))))
+        return 0
+    if args.material or args.sha256:
+        print("Material and digest checks require a named lab Ender and --print.", file=sys.stderr)
+        return 1
     bambu_cfg = load_bambu_config()
     bambu_match = resolve_bambu_target(args.printer, bambu_cfg)
     if bambu_match:
@@ -1010,12 +1052,22 @@ def build_parser() -> argparse.ArgumentParser:
     p_fl.add_argument("--limit", type=int, default=20)
     p_fl.add_argument("--filter", default=None)
 
+    pre = sub.add_parser("preflight", help="Inspect lab Ender G-code offline")
+    pre.add_argument("file")
+    pre.add_argument("--material", choices=["PLA", "PETG"])
+    mesh = sub.add_parser("mesh", help="Read an idle Ender's M503 mesh or a terminal log")
+    mesh.add_argument("printer", choices=sorted(OCTOPRINT_PRINTERS))
+    mesh.add_argument("--log", help="Offline terminal transcript instead of a live read")
+    mesh.add_argument("--compare", help="Earlier mesh JSON from the same printer")
+
     # upload
     p_up = sub.add_parser("upload", help="Upload .gcode (OctoPrint) or .3mf (Bambu FTPS)")
     p_up.add_argument("printer")
     p_up.add_argument("file")
     p_up.add_argument("--select", action="store_true", help="Select file after upload (OctoPrint)")
     p_up.add_argument("--print", dest="print_now", action="store_true", help="Start printing immediately (OctoPrint)")
+    p_up.add_argument("--material", choices=["PLA", "PETG"], help="Check named Ender against loaded material")
+    p_up.add_argument("--sha256", help="Require the exact file reviewed in preflight")
 
     # job
     p_jb = sub.add_parser("job", help="Control current print job")
@@ -1039,6 +1091,8 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main() -> int:
     args = build_parser().parse_args()
+    if args.cmd in {"mesh", "preflight"}:
+        return cmd_ender(args)
     if args.cmd == "wifi":
         if os.name != "nt":
             print("Wi-Fi helper commands currently support Windows only; connect to SSID 'Skynet' via your OS menu.", file=sys.stderr)
