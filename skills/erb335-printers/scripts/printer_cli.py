@@ -22,6 +22,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -41,6 +42,15 @@ OCTOPRINT_PRINTERS = {
     "chris": "chris.local",
 }
 ACTIVE_OCTOPRINT = ["steve", "saed", "kate"]
+
+# Raspberry Pi Wi-Fi MACs, identified 2026-12-27 from each OctoPrint's profile name and
+# file history. DHCP moves the IPs, so names are never mapped to a fixed address.
+OCTOPRINT_MACS = {
+    "steve": "d8:3a:dd:6a:3a:dc",
+    "saed": "d8:3a:dd:6a:3a:ed",
+    "kate": "d8:3a:dd:6a:3b:17",
+    "chris": "d8:3a:dd:6a:39:e2",
+}
 
 # Known ERB 335 Bambu Lab serials -> default friendly name & model
 KNOWN_BAMBU_SERIALS = {
@@ -188,9 +198,56 @@ def wifi_fix_profiles() -> int:
 # OctoPrint REST API Client
 # ---------------------------------------------------------------------------
 
+_octo_scan_lock = threading.Lock()
+_octo_scan: dict[str, str] | None = None
+
+
+def _neighbor_table() -> str:
+    for cmd in (["arp", "-a"], ["ip", "neigh"]):  # many Linux installs have no arp
+        try:
+            return subprocess.run(cmd, capture_output=True, text=True, errors="ignore").stdout
+        except OSError:
+            continue
+    return ""
+
+
+def _scan_octo_by_mac() -> dict[str, str]:
+    """Map MAC -> IP for hosts answering on :80 right now (scanned once per run)."""
+    global _octo_scan
+    with _octo_scan_lock:
+        if _octo_scan is None:
+            subnet = _local_subnet_prefix()
+
+            def is_open(ip: str) -> bool:
+                try:
+                    with socket.create_connection((ip, 80), timeout=1.0):
+                        return True
+                except OSError:
+                    return False
+
+            ips = [f"{subnet}.{i}" for i in range(1, 255)]
+            with concurrent.futures.ThreadPoolExecutor(max_workers=64) as ex:
+                live = {ip for ip, ok in zip(ips, ex.map(is_open, ips)) if ok}
+            _octo_scan = {}
+            for line in _neighbor_table().splitlines():
+                ip = re.search(r"\b\d+\.\d+\.\d+\.\d+\b", line)
+                mac = re.search(r"\b(?:[0-9a-f]{2}[:-]){5}[0-9a-f]{2}\b", line, re.IGNORECASE)
+                if ip and mac and ip[0] in live:
+                    _octo_scan[mac[0].lower().replace("-", ":")] = ip[0]
+        return _octo_scan
+
+
 def resolve_octo_host(name: str) -> str:
     key = name.lower().removesuffix(".local")
-    return OCTOPRINT_PRINTERS.get(key, name if "." in name else f"{name}.local")
+    host = OCTOPRINT_PRINTERS.get(key)
+    if host is None:
+        return name if "." in name else f"{name}.local"
+    try:
+        socket.getaddrinfo(host, 80, socket.AF_INET)
+        return host
+    except OSError:
+        # No mDNS on this network: find the printer by hardware address instead.
+        return _scan_octo_by_mac().get(OCTOPRINT_MACS[key], host)
 
 
 class OctoPrintClient:

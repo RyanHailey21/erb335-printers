@@ -21,12 +21,14 @@ Programmatic Wi-Fi + OctoPrint control for the ERB 335 Senior Design Lab 3D prin
 - **Use native Auto Brim by default.** Omit brim type and width in `slice_3d_model` and `slice_plate`. Keep parts separate on the plate so the slicer can decide per object. Check the first-layer preview for adhesion and clearance. Auto may add no brim. When an override is needed, `brim_width: 0` disables brims and a positive width in mm adds a fixed outer brim to every part.
 - **Auth:** Username `student`, password `student` (session login `/api/login` + `X-CSRF-Token`, no API key).
 
-| Name | Hostname | IP | Notes |
+IPs change with DHCP, so **always address Enders by name, never by a remembered IP**. If `.local` lookup fails, the CLI finds each printer by the MAC below. (IPs last seen 2026-12-27.)
+
+| Name | Hostname | Last IP / MAC | Notes |
 | :--- | :--- | :--- | :--- |
-| **Steve** | `steve.local` | `192.168.50.108` | Active |
-| **Saed** | `saed.local` | `192.168.50.109` | Active |
-| **Kate** | `kate.local` | `192.168.50.104` | Active |
-| **Chris** | `chris.local` | `192.168.50.107` | Excluded from default `status` (pass `--all`) |
+| **Steve** | `steve.local` | `192.168.50.107` / `d8:3a:dd:6a:3a:dc` | Active |
+| **Saed** | `saed.local` | `192.168.50.108` / `d8:3a:dd:6a:3a:ed` | Active |
+| **Kate** | `kate.local` | `192.168.50.101` / `d8:3a:dd:6a:3b:17` | Active |
+| **Chris** | `chris.local` | `192.168.50.105` / `d8:3a:dd:6a:39:e2` | Excluded from default `status` (pass `--all`) |
 
 ### 4× Bambu Lab Printers (LAN MQTT `:8883` + FTPS `:990`)
 *(All 4 Bambu printers - `h2d`, `p1s-1`, `p1s-2`, `a1` - currently run in **Bambu Cloud mode** for team access. Read-only MQTT status and FTPS SD-card upload work via each printer's 8-digit LAN Access Code; `erb335-printers upload` automatically patches empty `printer_model_id=""` in `Metadata/slice_info.config` for CLI-sliced `.gcode.3mf` files so Bambu Studio accepts them cleanly (`N2S` for A1, `C12` for P1S, `O1D` for H2D). When slicing Bambu profiles headlessly via `bambu-studio.exe --load-settings`, always merge both `"inherits"` and `"include"` template JSONs so native start/end G-code, ABL, and Textured PEI Z-offset `G29.1 Z-0.02` are preserved, and export native `.gcode.3mf` with `--export-3mf <bare-filename>` + `--outputdir` so `Metadata/slice_info.config` and thumbnails are included.)*
