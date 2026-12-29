@@ -3,7 +3,7 @@
 import sys
 import unittest
 from pathlib import Path
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, patch
 
 sys.path.insert(0, str(Path(__file__).parent / "skills/erb335-printers/scripts"))
 import ender
@@ -164,6 +164,53 @@ class Dispatch(unittest.TestCase):
                 self.start()
             self.client.upload_gcode.assert_called_once()
             self.client.reset_mock()
+
+
+class ResolveHost(unittest.TestCase):
+    """Names must never map to an address without a live hardware-address match."""
+
+    ARP = (
+        "  192.168.50.107        d8-3a-dd-6a-3a-dc     dynamic\n"
+        "  192.168.50.108        d8-3a-dd-6a-3a-ed     dynamic\n"
+    )
+
+    def resolve(self, name, live, table=ARP, mdns=False):
+        def connect(addr, timeout=None):
+            if addr[0] not in live:
+                raise OSError
+            return MagicMock()
+
+        with (
+            patch.object(printer_cli, "_octo_scan", None),
+            patch.object(printer_cli, "_local_subnet_prefix", return_value="192.168.50"),
+            patch.object(printer_cli, "_neighbor_table", return_value=table),
+            patch.object(printer_cli.socket, "create_connection", side_effect=connect),
+            patch.object(printer_cli.socket, "getaddrinfo", side_effect=None if mdns else OSError),
+        ):
+            return printer_cli.resolve_octo_host(name)
+
+    def test_mdns_preferred(self):
+        self.assertEqual(self.resolve("steve", {"192.168.50.107"}, mdns=True), "steve.local")
+
+    def test_windows_and_unix_tables(self):
+        live = {"192.168.50.107", "192.168.50.108"}
+        self.assertEqual(self.resolve("steve", live), "192.168.50.107")
+        self.assertEqual(self.resolve("Saed.local", live), "192.168.50.108")
+        linux = "192.168.50.23 dev wlan0 lladdr d8:3a:dd:6a:3a:dc REACHABLE\n"
+        self.assertEqual(self.resolve("steve", {"192.168.50.23"}, linux), "192.168.50.23")
+
+    def test_stale_or_missing_entry_is_not_used(self):
+        self.assertEqual(self.resolve("steve", {"192.168.50.108"}), "steve.local")
+        self.assertEqual(self.resolve("kate", {"192.168.50.107"}), "kate.local")
+
+    def test_explicit_address_passes_through(self):
+        self.assertEqual(self.resolve("192.168.50.9", set()), "192.168.50.9")
+
+    def test_neighbor_table_without_arp(self):
+        with patch.object(
+            printer_cli.subprocess, "run", side_effect=[FileNotFoundError, Mock(stdout="x")]
+        ):
+            self.assertEqual(printer_cli._neighbor_table(), "x")
 
 
 if __name__ == "__main__":
